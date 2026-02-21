@@ -1,0 +1,209 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Glow Tracker V5 - Real-time Edition</title>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;600&display=swap');
+        :root { --bg: #0f172a; --card-bg: rgba(30, 41, 59, 0.7); --accent: #8b5cf6; --accent-glow: rgba(139, 92, 246, 0.5); --success: #10b981; --danger: #ef4444; --text: #f1f5f9; }
+        body { font-family: 'Poppins', sans-serif; background: #0f172a; color: var(--text); margin: 0; padding: 20px; min-height: 100vh; }
+        .bg-glow { position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: radial-gradient(circle at 20% 30%, rgba(139, 92, 246, 0.15), transparent 40%); z-index: -1; }
+        .container { width: 98%; max-width: 1600px; margin: auto; }
+        .hidden { display: none !important; }
+        .glass-card { background: var(--card-bg); backdrop-filter: blur(12px); border: 1px solid rgba(255, 255, 255, 0.1); border-radius: 20px; padding: 25px; margin-bottom: 25px; box-shadow: 0 8px 32px 0 rgba(0, 0, 0, 0.5); }
+        .login-card { max-width: 400px; margin: 100px auto; text-align: center; }
+        input, select { width: 100%; padding: 14px; margin: 8px 0; border-radius: 12px; border: 1px solid rgba(255,255,255,0.1); background: rgba(15,23,42,0.8); color: white; font-size: 1rem; box-sizing: border-box; }
+        button { cursor: pointer; border: none; border-radius: 12px; font-weight: bold; transition: 0.3s; color: white; padding: 14px 20px; }
+        .btn-main { background: linear-gradient(45deg, #6366f1, #8b5cf6); width: 100%; }
+        .btn-danger { background: var(--danger); width: auto; padding: 8px 15px; }
+        .btn-outline { background: transparent; border: 1px solid var(--accent); color: var(--accent); width: auto; padding: 5px 10px; font-size: 0.7rem; margin-top: 5px; }
+        .table-container { overflow-x: auto; border-radius: 15px; background: rgba(15, 23, 42, 0.4); margin-top: 15px; }
+        table { width: 100%; border-collapse: collapse; min-width: 1000px; }
+        th, td { padding: 15px; text-align: center; border-bottom: 1px solid rgba(255, 255, 255, 0.05); }
+        th { color: var(--accent); font-size: 0.75rem; text-transform: uppercase; letter-spacing: 1px; }
+        .sticky-col { text-align: left; font-weight: bold; position: sticky; left: 0; background: #1e293b; z-index: 5; border-right: 2px solid var(--accent); }
+        .status-badge { padding: 4px 10px; border-radius: 50px; font-size: 0.7rem; font-weight: bold; display: block; margin: 2px auto; width: fit-content; }
+        .status-verified { background: rgba(16, 185, 129, 0.2); color: #10b981; border: 1px solid #10b981; }
+        .status-pending { background: rgba(245, 158, 11, 0.2); color: #fbbf24; border: 1px solid #fbbf24; }
+        .timestamp { font-size: 0.6rem; opacity: 0.6; display: block; }
+    </style>
+</head>
+<body>
+
+<div class="bg-glow"></div>
+
+<div class="container">
+    <div id="loginSection" class="glass-card login-card">
+        <h2 style="color:var(--accent); margin:0;">SHS Activity Tracker System</h2>
+        <p style="color:#94a3b8; font-size:0.85rem; margin-bottom:25px;">Enter Name & PIN to start</p>
+        <input type="text" id="loginIdentifier" placeholder="Full Name">
+        <input type="password" id="userPin" placeholder="4-Digit PIN" maxlength="4">
+        <button class="btn-main" id="loginBtn">Log In</button>
+    </div>
+
+    <div id="setupSecurity" class="hidden glass-card login-card">
+        <h3 style="color:var(--accent); margin:0;">Security Setup</h3>
+        <input type="text" id="setupAnswer" placeholder="Favorite Color (for recovery)">
+        <button class="btn-main" id="saveSecurityBtn">Save & Login</button>
+    </div>
+
+    <div id="dashboard" class="hidden">
+        <div class="glass-card" style="display:flex; justify-content:space-between; align-items:center;">
+            <div>
+                <small id="roleLabel" style="color:var(--accent); font-weight:bold;"></small>
+                <h2 id="welcomeUser" style="margin:0"></h2>
+                <small id="userSectionLabel" style="color:#94a3b8;"></small>
+            </div>
+            <button class="btn-danger" onclick="location.reload()">Logout</button>
+        </div>
+
+        <div id="teacherDashboard" class="hidden">
+            <div class="glass-card">
+                <h3>Post New Activity</h3>
+                <div style="display:flex; gap:10px;">
+                    <input type="text" id="actTitle" placeholder="Activity Title" style="flex:2">
+                    <input type="date" id="actDate" style="flex:1">
+                    <button class="btn-main" id="postActBtn" style="width:auto;">Post</button>
+                </div>
+            </div>
+            <div class="table-container"><table id="teacherMasterTable"></table></div>
+        </div>
+
+        <div id="studentDashboard" class="hidden">
+            <div class="table-container"><table id="studentMasterTable"></table></div>
+        </div>
+    </div>
+</div>
+
+<script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-app.js";
+    import { getDatabase, ref, set, push, onValue, update } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-database.js";
+
+    // PALITAN MO ITO NG IYONG CONFIG MULA SA FIREBASE
+    const firebaseConfig = {
+         apiKey: "AIzaSyA_HXyFUzBrZPLEnQYYzu2QFzJpXm_t1A4",
+    authDomain: "activitytracker-e6f5f.firebaseapp.com",
+    databaseURL: "https://activitytracker-e6f5f-default-rtdb.firebaseio.com",
+    projectId: "activitytracker-e6f5f",
+    storageBucket: "activitytracker-e6f5f.firebasestorage.app",
+    messagingSenderId: "87100556836",
+    appId: "1:87100556836:web:41dc46abfb846067387ab1"
+    };
+
+    const app = initializeApp(firebaseConfig);
+    const db = getDatabase(app);
+
+    const teachersList = ["Ser CC", "Ms. Sarah Ledesma", "Mr. Jerolle Carlos Marasigan", "Ms. Jaenah Reyes", "Ms. Marjorie Montero", "Mr. Jaybie Humarang", "Mr. Jim Tozie Jimenez", "Mr. Czernon Jet Jaranilla", "Mr. Kent Chardrich Canete", "Mr. Jericho Villalobos", "Mr. Ainon Isla", "Ms. Angelyn Guiling", "Ms. Romelia Macatangay-Tiopes"];
+    const sectionData = {
+        "ICT 11 - PIXEL": ["Heart Alliyah Pineda", "Marasigan Angel", "Ilao Kim Audrey", "Hawak Samantha", "Hawak Zyrell", "Reyes Noah", "Shibayama Yuh", "Hernandez Julius", "Boa Lia Camry", "Tenorio John Isaac", "Gopez Bianca Miracle"], 
+        "ABM 11 - ENTREP": ["Orfanel Hannah", "De Leon Alexa", "Caringal Arianne", "Almeda Shane May", "Martinez Razzel", "Landicho John Raver", "Balba Ian Dave", "Luya Prince Cedrick", "Guituiza Maraiah Cohlien", "Balderian Rafael"],
+        "ABM 11 - BUSINESS": ["Tolosa Mark Jethro", "Landicho Lenon", "Precious Margareth", "Ismael Jenna Karisse", "Dela Cruz Princess Angel", "Tamayo Aezel Colleen", "Marasigan David", "Maala Michaela", "Baltisoto Reichel Althea", "Mendoza Zeus"],
+        "HUMSS 11 - ECONOMICS": ["Marcelana Ericka", "Catapang Shiela Mae", "Bacal Yeoj Anne", "Sagala Loraine", "Martin Jasha", "Suarez Mark Nick", "Abrogar Lindsay", "De Roxas Zyla", "Orosco Geron"],
+        "GAS 11 - BENEVOLENT": ["Villanueva Valerie", "catapat Mykos", "Npche Sofia Laurie", "Reyes Maria Andrea", "Tenorio Rainier", "Gardiola John Codie", "Panistan Freah", "Del Rosario Sarah", "Paguigui Maria", "Sinoc Kim Carlo"],
+        "H.E 11 - COLLINS": ["Furton Rhiana", "Reynaldo Aeron", "Galvez Cyrile", "Permejo Kristelle", "Luya Aldwin", "Aliling Allirah", "Agdan John Arvin", "Angulo Janah", "Datinguinoo Eujer"]
+    };
+
+    let activeUser = "", activeRole = "", activeSection = "", tempPin = "";
+
+    window.attemptLogin = function() {
+        const inputName = document.getElementById('loginIdentifier').value.trim();
+        const inputPin = document.getElementById('userPin').value;
+        const matched = findUser(inputName);
+
+        if (!matched) return alert("User not found!");
+
+        onValue(ref(db, 'users/' + matched.name.replace(/\s/g, '_')), (snap) => {
+            const data = snap.val();
+            if (!data) {
+                activeUser = matched.name; activeRole = matched.role; activeSection = matched.section; tempPin = inputPin;
+                document.getElementById('loginSection').classList.add('hidden');
+                document.getElementById('setupSecurity').classList.remove('hidden');
+            } else {
+                if (data.pin === inputPin) loginSuccess(matched.name, matched.role, matched.section);
+                else alert("Wrong PIN!");
+            }
+        }, { onlyOnce: true });
+    };
+
+    function findUser(name) {
+        let t = teachersList.find(t => t.toLowerCase() === name.toLowerCase());
+        if (t) return { name: t, role: "teacher", section: "N/A" };
+        for (let sec in sectionData) {
+            let s = sectionData[sec].find(st => st.toLowerCase() === name.toLowerCase());
+            if (s) return { name: s, role: "student", section: sec };
+        }
+        return null;
+    }
+
+    function loginSuccess(name, role, section) {
+        activeUser = name; activeRole = role; activeSection = section;
+        document.getElementById('loginSection').classList.add('hidden');
+        document.getElementById('dashboard').classList.remove('hidden');
+        document.getElementById('welcomeUser').innerText = name;
+        document.getElementById('roleLabel').innerText = role.toUpperCase();
+        
+        onValue(ref(db, 'activities'), (snap) => {
+            renderUI(snap.val() ? Object.values(snap.val()) : []);
+        });
+    }
+
+    function renderUI(activities) {
+        if (activeRole === 'teacher') {
+            document.getElementById('teacherDashboard').classList.remove('hidden');
+            let pool = Object.values(sectionData).flat();
+            let myActs = activities.filter(a => a.owner === activeUser);
+            let html = `<tr><th class="sticky-col">Name</th>${myActs.map(a => `<th>${a.title}</th>`).join('')}</tr>`;
+            pool.forEach(s => {
+                html += `<tr><td class="sticky-col">${s}</td>`;
+                myActs.forEach(a => {
+                    const sub = a.subs ? Object.values(a.subs).find(sub => sub.student === s) : null;
+                    html += `<td>${sub ? `<span class="status-badge ${sub.status === 'Verified' ? 'status-verified' : 'status-pending'}">${sub.status}</span>` : '-'} ${sub?.status === 'Pending' ? `<button class="btn-outline" onclick="verifyTask('${a.key}','${s}')">Verify</button>` : ''}</td>`;
+                });
+                html += `</tr>`;
+            });
+            document.getElementById('teacherMasterTable').innerHTML = html;
+        } else {
+            document.getElementById('studentDashboard').classList.remove('hidden');
+            let html = `<tr><th class="sticky-col">Teacher</th><th>Activities</th></tr>`;
+            teachersList.forEach(t => {
+                let tActs = activities.filter(a => a.owner === t);
+                html += `<tr><td class="sticky-col">${t}</td><td style="display:flex; gap:10px;">`;
+                tActs.forEach(a => {
+                    const sub = a.subs ? Object.values(a.subs).find(sub => sub.student === activeUser) : null;
+                    html += `<div class="glass-card" style="margin:5px; min-width:150px;">${a.title}<br>${sub ? `<span class="status-badge status-verified">${sub.status}</span>` : `<button class="btn-outline" onclick="submitTask('${a.key}')">Submit</button>`}</div>`;
+                });
+                html += `</td></tr>`;
+            });
+            document.getElementById('studentMasterTable').innerHTML = html;
+        }
+    }
+
+    window.submitTask = function(key) {
+        push(ref(db, `activities/${key}/subs`), { student: activeUser, status: 'Pending', time: new Date().toLocaleTimeString() });
+    };
+
+    window.verifyTask = function(aKey, sName) {
+        onValue(ref(db, `activities/${aKey}/subs`), (snap) => {
+            const subs = snap.val();
+            for (let k in subs) { if (subs[k].student === sName) update(ref(db, `activities/${aKey}/subs/${k}`), { status: 'Verified' }); }
+        }, { onlyOnce: true });
+    };
+
+    window.saveSecurityConfig = function() {
+        set(ref(db, 'users/' + activeUser.replace(/\s/g, '_')), { pin: tempPin, recovery: document.getElementById('setupAnswer').value });
+        loginSuccess(activeUser, activeRole, activeSection);
+    };
+
+    document.getElementById('loginBtn').onclick = window.attemptLogin;
+    document.getElementById('saveSecurityBtn').onclick = window.saveSecurityConfig;
+    document.getElementById('postActBtn').onclick = function() {
+        const title = document.getElementById('actTitle').value;
+        const date = document.getElementById('actDate').value;
+        if (!title || !date) return alert("Fill all fields");
+        const newRef = push(ref(db, 'activities'));
+        set(newRef, { key: newRef.key, title, date, owner: activeUser });
+    };
+</script>
+</body>
+</html>
